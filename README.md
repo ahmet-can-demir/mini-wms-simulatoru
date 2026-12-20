@@ -2,7 +2,7 @@
 
 Standart depoculuk kurallarının (**tek başına ABC** ve **FIFO**) ilaç ve medikal lojistiğinde neden yetersiz kaldığını 365 günlük stokastik simülasyonla kanıtlayan, sıfır kurulumlu etkileşimli web aracı.
 
-🔗 **Canlı Demo:** [Simülatörü Tarayıcıda Aç]((https://ahmet-can-demir.github.io/mini-wms-simulatoru/))
+🔗 **Canlı Demo:** [Simülatörü Tarayıcıda Aç](https://ahmet-can-demir.github.io/mini-wms-simulatoru/)
 
 ---
 
