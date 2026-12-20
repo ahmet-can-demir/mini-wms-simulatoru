@@ -1,0 +1,539 @@
+<!DOCTYPE html>
+<html lang="tr">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>İlaç Lojistiği Mini-WMS Simülatörü (ABC–VED &amp; FEFO)</title>
+  <link rel="stylesheet" href="style.css" />
+  <!-- Grafik ve Excel Dışa Aktarma CDN Kütüphaneleri (Çevrimdışı yedekleme app.js içinde mevcuttur) -->
+  <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.6/dist/chart.umd.min.js"></script>
+  <script src="https://cdn.sheetjs.com/xlsx-0.20.3/package/dist/xlsx.full.min.js"></script>
+</head>
+<body>
+  <!-- Üst Sabit Çubuk (Sticky Header) -->
+  <header class="topbar">
+    <div class="topbar-inner">
+      <div class="topbar-brand">
+        <button
+          type="button"
+          class="btn btn-secondary btn-sm mobile-drawer-btn"
+          id="btnToggleDrawer"
+          aria-expanded="false"
+          aria-controls="controlPanel"
+        >
+          Parametreler
+        </button>
+        <div>
+          <h1 class="brand-title">İlaç Lojistiği Mini-WMS Simülatörü (ABC–VED &amp; FEFO)</h1>
+          <p class="brand-subtitle">
+            Ex-Ante 70/20/10 ABC–VED · Dinamik (s, S) Stok Kontrolü · 120 Gün Isınma + 365 Gün CRN Yarışması
+          </p>
+        </div>
+      </div>
+
+      <div class="topbar-controls">
+        <div class="policy-switch" role="group" aria-label="Aktif Raf Görünümü">
+          <button type="button" class="policy-btn is-active" id="btnPolicyFefo" data-policy="FEFO">
+            FEFO (Önerilen)
+          </button>
+          <button type="button" class="policy-btn" id="btnPolicyFifo" data-policy="FIFO">
+            FIFO (Klasik)
+          </button>
+        </div>
+
+        <div class="topbar-actions">
+          <button type="button" class="btn btn-secondary btn-sm" id="btnOpenMethodology">
+            Metodoloji &amp; Varsayımlar
+          </button>
+          <button type="button" class="btn btn-primary btn-sm" id="btnExportExcel">
+            Excel Depo Karnesi İndir (.xlsx)
+          </button>
+        </div>
+      </div>
+    </div>
+  </header>
+
+  <!-- Ana Yerleşim: Sol Kontrol Paneli + Sağ Analitik Alan -->
+  <div class="app-shell">
+    <!-- Sol Kontrol Paneli -->
+    <aside class="control-panel" id="controlPanel" aria-label="Simülasyon parametreleri">
+      <div class="panel-header-mobile">
+        <span>Kontrol Paneli</span>
+        <button type="button" class="btn btn-ghost btn-sm" id="btnCloseDrawer" aria-label="Paneli kapat">
+          Kapat ✕
+        </button>
+      </div>
+
+      <!-- 1. Hazır Senaryo Ön Ayarları -->
+      <section class="control-card">
+        <h2 class="control-title">1. Hazır Senaryo Ön Ayarları</h2>
+        <div class="preset-grid">
+          <button type="button" class="preset-btn is-active" data-preset="normal">Normal Yıl</button>
+          <button type="button" class="preset-btn" data-preset="surge">Salgın Şoku</button>
+          <button type="button" class="preset-btn" data-preset="coldChain">Soğuk Zincir Krizi</button>
+          <button type="button" class="preset-btn" data-preset="doubleCrisis">Çift Kriz</button>
+        </div>
+      </section>
+
+      <!-- 2. Miat & Eczane Kabul Kısıtı -->
+      <section class="control-card">
+        <h2 class="control-title">2. Miat &amp; Eczane Kabul Kısıtı</h2>
+        <div class="field-group">
+          <div class="field-label-row">
+            <label for="inputPharmacyThreshold">Eczane Min. Kabul Eşiği</label>
+            <strong class="field-value" id="valPharmacyThreshold">90 gün</strong>
+          </div>
+          <input
+            type="range"
+            id="inputPharmacyThreshold"
+            min="30"
+            max="120"
+            step="15"
+            value="90"
+          />
+          <div class="range-ticks">
+            <span>30g</span>
+            <span>60g</span>
+            <span>90g</span>
+            <span>120g</span>
+          </div>
+        </div>
+      </section>
+
+      <!-- 3. Kısa Miat Kurtarma (3-B) -->
+      <section class="control-card">
+        <h2 class="control-title">3. Kısa Miat Kurtarma Kanalı</h2>
+        <div class="field-group">
+          <div class="field-label-row">
+            <label for="inputSalvageRate">Hızlı Tüketim / İade Oranı</label>
+            <strong class="field-value" id="valSalvageRate">%50</strong>
+          </div>
+          <input
+            type="range"
+            id="inputSalvageRate"
+            min="0"
+            max="100"
+            step="10"
+            value="50"
+          />
+          <div class="range-ticks">
+            <span>%0 (Sıfır Kurtarma)</span>
+            <span>%100</span>
+          </div>
+        </div>
+
+        <div class="field-group">
+          <div class="field-label-row">
+            <label for="inputSalvagePriceRatio">İskontolu Satış Bedeli Oranı</label>
+            <strong class="field-value" id="valSalvagePriceRatio">%65</strong>
+          </div>
+          <input
+            type="range"
+            id="inputSalvagePriceRatio"
+            min="40"
+            max="85"
+            step="5"
+            value="65"
+          />
+          <p class="field-hint" id="valDiscountHint">İskonto kaybı oranı: %35</p>
+        </div>
+      </section>
+
+      <!-- 4. Kriz Senaryoları -->
+      <section class="control-card">
+        <h2 class="control-title">4. Kriz Senaryoları</h2>
+
+        <!-- Soğuk Zincir Arızası -->
+        <div class="crisis-block">
+          <label class="toggle-row" for="chkColdChain">
+            <span class="toggle-text">
+              <span class="dot dot-cold"></span>
+              Soğuk Zincir Arızası (2–8°C)
+            </span>
+            <input type="checkbox" id="chkColdChain" class="toggle-input" />
+            <span class="toggle-switch" aria-hidden="true"></span>
+          </label>
+          <div class="crisis-subfields" id="coldChainSubfields">
+            <div class="field-label-row">
+              <label for="inputColdChainDay">Arıza Günü</label>
+              <strong class="field-value" id="valColdChainDay">Gün 60</strong>
+            </div>
+            <input
+              type="range"
+              id="inputColdChainDay"
+              min="15"
+              max="330"
+              step="1"
+              value="60"
+            />
+          </div>
+        </div>
+
+        <!-- Salgın / Talep Şoku -->
+        <div class="crisis-block">
+          <label class="toggle-row" for="chkSurge">
+            <span class="toggle-text">
+              <span class="dot dot-surge"></span>
+              Salgın / Talep Şoku
+            </span>
+            <input type="checkbox" id="chkSurge" class="toggle-input" />
+            <span class="toggle-switch" aria-hidden="true"></span>
+          </label>
+          <div class="crisis-subfields" id="surgeSubfields">
+            <div class="field-group-compact">
+              <div class="field-label-row">
+                <label for="inputSurgeStart">Başlangıç Günü</label>
+                <strong class="field-value" id="valSurgeStart">Gün 120</strong>
+              </div>
+              <input
+                type="range"
+                id="inputSurgeStart"
+                min="15"
+                max="320"
+                step="1"
+                value="120"
+              />
+            </div>
+
+            <div class="field-group-compact">
+              <div class="field-label-row">
+                <label for="inputSurgeDuration">Süre</label>
+                <strong class="field-value" id="valSurgeDuration">14 gün</strong>
+              </div>
+              <input
+                type="range"
+                id="inputSurgeDuration"
+                min="7"
+                max="30"
+                step="1"
+                value="14"
+              />
+            </div>
+
+            <div class="field-group-compact">
+              <div class="field-label-row">
+                <label for="inputSurgeMultiplier">Talep Çarpanı</label>
+                <strong class="field-value" id="valSurgeMultiplier">2,50x</strong>
+              </div>
+              <input
+                type="range"
+                id="inputSurgeMultiplier"
+                min="1.5"
+                max="3.5"
+                step="0.25"
+                value="2.5"
+              />
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- 5. Tekrarlanabilirlik & Motor Doğrulaması -->
+      <section class="control-card">
+        <h2 class="control-title">5. Tekrarlanabilirlik (CRN)</h2>
+        <div class="seed-row">
+          <label for="inputSeed" class="seed-label">Tohum (Seed)</label>
+          <input type="number" id="inputSeed" class="seed-input" min="1" max="999999" value="42" />
+        </div>
+        <div class="seed-actions">
+          <button type="button" class="btn btn-secondary btn-sm" id="btnNewSeed">Yeni Senaryo Üret</button>
+          <button type="button" class="btn btn-ghost btn-sm" id="btnResetDefaults">Varsayılana Sıfırla</button>
+        </div>
+
+        <div class="selfcheck-pill" id="selfCheckPill" title="Motor kendi doğrulama raporu">
+          Doğrulama bekleniyor...
+        </div>
+      </section>
+    </aside>
+
+    <!-- Sağ Ana Analitik Alan -->
+    <main class="main-content">
+      <!-- Özet KPI Şeridi (4 Temiz Kart) -->
+      <section class="kpi-grid" aria-label="Özet performans göstergeleri">
+        <article class="kpi-card">
+          <div class="kpi-head">
+            <span class="kpi-label">Önlenebilir Miat &amp; İskonto Kaybı</span>
+            <span class="policy-tag" id="kpiPolicyBadge">FEFO</span>
+          </div>
+          <div class="kpi-value" id="kpiAvoidableMain">—</div>
+          <div class="kpi-sub" id="kpiAvoidableSub">—</div>
+        </article>
+
+        <article class="kpi-card kpi-card-accent">
+          <div class="kpi-head">
+            <span class="kpi-label">FEFO Net Finansal Tasarrufu</span>
+            <span class="delta-badge" id="kpiFefoPctBadge">—</span>
+          </div>
+          <div class="kpi-value" id="kpiFefoSavingMain">—</div>
+          <div class="kpi-sub" id="kpiFefoSavingSub">—</div>
+        </article>
+
+        <article class="kpi-card">
+          <div class="kpi-head">
+            <span class="kpi-label">Hayati Ürün (V) Servis Düzeyi</span>
+            <span class="kpi-chip" id="kpiVitalChip">Hedef %98,5+</span>
+          </div>
+          <div class="kpi-value" id="kpiVitalMain">—</div>
+          <div class="kpi-sub" id="kpiVitalSub">—</div>
+        </article>
+
+        <article class="kpi-card">
+          <div class="kpi-head">
+            <span class="kpi-label">Kurtarılan Sermaye &amp; Kriz Zararı</span>
+            <span class="kpi-chip" id="kpiCrisisChip">Kısa Miat + 2–8°C</span>
+          </div>
+          <div class="kpi-value" id="kpiSalvageMain">—</div>
+          <div class="kpi-sub" id="kpiColdChainSub">—</div>
+        </article>
+      </section>
+
+      <!-- Zaman Çubuğu ve Oynatıcı (Gün 1 - 365) -->
+      <section class="section-card timeline-card" aria-label="365 günlük simülasyon oynatıcısı">
+        <div class="timeline-top">
+          <div class="timeline-left">
+            <button type="button" class="btn btn-primary btn-sm" id="btnPlayPause">Oynat</button>
+            <div class="speed-group" role="group" aria-label="Oynatma hızı">
+              <button type="button" class="speed-btn is-active" data-speed="1">1x</button>
+              <button type="button" class="speed-btn" data-speed="5">5x</button>
+              <button type="button" class="speed-btn" data-speed="15">15x</button>
+            </div>
+            <button type="button" class="btn btn-secondary btn-sm" id="btnJumpCrisis" disabled>
+              Kriz Gününe Atla
+            </button>
+          </div>
+          <div class="timeline-right">
+            <span class="day-readout" id="dayReadout">Gün 365 / 365</span>
+            <span class="crisis-status-badge is-normal" id="dayCrisisBadge">Normal</span>
+          </div>
+        </div>
+        <div class="timeline-slider-wrap">
+          <input type="range" id="inputDaySlider" min="1" max="365" step="1" value="365" />
+          <div class="timeline-ticks">
+            <span>Gün 1</span>
+            <span>Gün 90</span>
+            <span>Gün 180</span>
+            <span>Gün 270</span>
+            <span>Gün 365</span>
+          </div>
+        </div>
+      </section>
+
+      <!-- İnteraktif 3x3 ABC-VED Matrisi -->
+      <section class="section-card">
+        <div class="section-head">
+          <div>
+            <h2 class="section-title">İnteraktif 3×3 ABC–VED Matrisi</h2>
+            <p class="section-desc">
+              Hücreye tıklayarak alttaki ürün ve parti tablosunu filtreleyin. Tüm 9 hücrede Ex-Ante 70/20/10 kuralıyla tam 2 SKU bulunur.
+            </p>
+          </div>
+          <div class="section-head-actions">
+            <span class="filter-indicator" id="matrixFilterStatus">Filtre: Tüm Hücreler (18 SKU)</span>
+            <button type="button" class="btn btn-ghost btn-sm" id="btnClearMatrixFilter" hidden>
+              Tümünü Göster
+            </button>
+          </div>
+        </div>
+
+        <div class="matrix-wrapper">
+          <div class="matrix-grid" id="abcVedMatrix" role="grid" aria-label="ABC-VED Matrisi">
+            <!-- app.js tarafından doldurulur -->
+          </div>
+        </div>
+      </section>
+
+      <!-- Analitik Grafikler (Chart.js 4) -->
+      <section class="charts-layout">
+        <!-- Grafik 1: FIFO vs FEFO Kümülatif Kayıp Kırılımı -->
+        <article class="section-card chart-card">
+          <div class="section-head">
+            <div>
+              <h2 class="section-title">Grafik 1 — FIFO vs. FEFO Kümülatif Kayıp Kırılımı</h2>
+              <p class="section-desc">Önlenebilir kayıplar (yığılmış) ve dışsal soğuk zincir zararı (ayrı çubuk).</p>
+            </div>
+          </div>
+          <div class="chart-canvas-wrap chart-h-md">
+            <canvas id="chartLossBreakdown"></canvas>
+          </div>
+          <div class="chart-footnote" id="lossChartFootnote">—</div>
+        </article>
+
+        <!-- Grafik 2: ABC-VED Hücre Bazlı Ortalama Bağlı Sermaye & Servis Düzeyi -->
+        <article class="section-card chart-card">
+          <div class="section-head">
+            <div>
+              <h2 class="section-title">Grafik 2 — Hücre Bazlı Bağlı Sermaye &amp; Servis Düzeyi</h2>
+              <p class="section-desc">Ucuz/Hayati (CV) ile Pahalı/İkame (AD) sermaye-servis kontrastı.</p>
+            </div>
+          </div>
+          <div class="chart-canvas-wrap chart-h-md">
+            <canvas id="chartCellCapital"></canvas>
+          </div>
+          <div class="chart-footnote" id="cellChartFootnote">
+            Aktif politika görünümü için 1. günden seçili güne ortalama bağlı sermaye ve kümülatif servis düzeyi.
+          </div>
+        </article>
+
+        <!-- Grafik 3: 365 Günlük Zaman Serisi (Tam Genişlik) -->
+        <article class="section-card chart-card chart-card-wide">
+          <div class="section-head">
+            <div>
+              <h2 class="section-title">Grafik 3 — 365 Günlük Stok Değeri &amp; 7 Günlük Hareketli V Servis Düzeyi</h2>
+              <p class="section-desc">
+                Sol eksen: Aktif ve Kısa Miat stok değeri (TL) · Sağ eksen: 7 günlük hareketli hayati ürün (V) servis düzeyi (%). Grafikte herhangi bir güne tıklayarak imleci taşıyabilirsiniz.
+              </p>
+            </div>
+            <div class="chart-legend-tags">
+              <span class="legend-pill legend-cold">Mavi: Soğuk Zincir</span>
+              <span class="legend-pill legend-surge">Turuncu: Salgın Bandı</span>
+            </div>
+          </div>
+          <div class="chart-canvas-wrap chart-h-lg">
+            <canvas id="chartTimeSeries"></canvas>
+          </div>
+        </article>
+      </section>
+
+      <!-- Canlı Ürün ve Parti (Lot) Raf Tablosu -->
+      <section class="section-card">
+        <div class="section-head">
+          <div>
+            <h2 class="section-title">Canlı Ürün ve Parti (Lot) Raf Tablosu</h2>
+            <p class="section-desc" id="tableSubtitle">
+              Bir ürün satırına tıklayarak seçili gündeki raf lotlarını ve yoldaki siparişleri inceleyin.
+            </p>
+          </div>
+          <div class="table-head-actions">
+            <button type="button" class="btn btn-ghost btn-sm" id="btnCollapseAll">
+              Tüm Akordeonları Kapat
+            </button>
+          </div>
+        </div>
+
+        <div class="table-scroll">
+          <table class="wms-table" id="skuTable">
+            <thead>
+              <tr>
+                <th class="col-sku">SKU</th>
+                <th class="col-name">Ürün Adı</th>
+                <th class="col-cell">Hücre</th>
+                <th class="col-flags">Özellik</th>
+                <th class="num">Aktif Stok</th>
+                <th class="num">Kısa Miat</th>
+                <th class="num">Yoldaki PO</th>
+                <th class="num">s / S</th>
+                <th class="num">Servis (%)</th>
+                <th class="num">Önlenebilir Kayıp</th>
+              </tr>
+            </thead>
+            <tbody id="skuTableBody">
+              <!-- app.js tarafından doldurulur -->
+            </tbody>
+          </table>
+        </div>
+      </section>
+    </main>
+  </div>
+
+  <!-- Metodoloji ve Varsayımlar Modalı -->
+  <div class="modal-backdrop" id="methodologyModal" hidden role="dialog" aria-modal="true" aria-labelledby="methodologyTitle">
+    <div class="modal-dialog">
+      <div class="modal-header">
+        <div>
+          <h2 id="methodologyTitle">Metodoloji &amp; Mühendislik Varsayımları</h2>
+          <p class="modal-subtitle">İlaç Lojistiği Mini-WMS Simülatörü (ABC–VED &amp; FEFO vs. FIFO)</p>
+        </div>
+        <button type="button" class="btn btn-ghost btn-sm" id="btnCloseMethodology" aria-label="Kapat">
+          Kapat ✕
+        </button>
+      </div>
+
+      <div class="modal-body">
+        <div class="method-grid">
+          <article class="method-card">
+            <h3>1. Ex-Ante 70/20/10 ABC–VED Sınıflandırması</h3>
+            <p>
+              0. günde 18 jenerik ilaç beklenen yıllık tüketim değerine (<code>baseDailyDemand × 365 × unitCost</code>,
+              toplam <code>100.000 TL/gün</code>) göre sıralanır. Kendinden önceki kümülatif paya göre
+              <code>&lt;%70</code> <strong>A</strong>, <code>%70–%90</code> <strong>B</strong>, <code>≥%90</code> <strong>C</strong>
+              atanır ve her 9 ABC–VED hücresine tam 2 SKU düşer. Yönetim kategorileri:
+              <strong>Kat I</strong> (AV, AE, AD, BV, CV), <strong>Kat II</strong> (BE, CE, BD), <strong>Kat III</strong> (CD).
+            </p>
+          </article>
+
+          <article class="method-card">
+            <h3>2. Dinamik (s, S) Stok Politikası ve Tedarik Belirsizliği (σL)</h3>
+            <p>
+              Her SKU için talep ve tedarik süresi belirsizliği birlikte modellenir (soğuk zincirde
+              <code>σL = 4,5 gün</code>, standart ürünlerde <code>σL = 3,0 gün</code>):
+              <code>σd = μd × demandCV</code>, emniyet stoğu
+              <code>SS = ⌈z × √(L·σd² + μd²·σL²)⌉</code>, yeniden sipariş noktası
+              <code>s = ⌈μd × L⌉ + SS</code> ve hedef maksimum stok
+              <code>S = s + ⌈μd × Tdöngü⌉</code> olarak hesaplanır. Envanter Pozisyonu
+              <code>IP = activeOnHand + onOrderQty</code> şeklindedir; satılamayan <code>SHORT_DATED</code> lotlar
+              IP hesabına kesinlikle dahil edilmez.
+            </p>
+          </article>
+
+          <article class="method-card">
+            <h3>3. Üçgen Dağılımlı Parti Giriş Yaşı (%10–%28–%62) &amp; Dinamik Kabul Tabanı</h3>
+            <p>
+              Depoya giren hiçbir parti üretildiği gün (0 yaş) kabul edilmez. Her yeni lotun raf ömrü tüketim oranı
+              Üçgen Dağılım (<code>min = 0,10</code>, <code>mode = 0,28</code>, <code>max = 0,62</code>) ile örneklenir
+              ve tedarikçi mal kabulünde dinamik raf ömrü tabanı uygulanır:
+              <code>kabulTabanı = max(105, Eczane Eşiği + 15)</code>,
+              <code>kalanÖmür = max(kabulTabanı, round(rafÖmrü × (1 − yaşOranı)))</code>. Böylece 90 günlük eşikte
+              <code>105 gün</code> korunurken 120 günlük eşikte taban <code>135 güne</code> çıkarak rıhtımda anında reddedilme döngüsünü önler.
+            </p>
+          </article>
+
+          <article class="method-card">
+            <h3>4. Tekil 120 Günlük Isınma + Temiz 0. Gün Klonlama</h3>
+            <p>
+              <code>CD</code> grubu 60 günlük sipariş döngüsüne sahip olduğundan depo 1. güne denge durumunda
+              (steady-state) girmek üzere <code>t = -119..0</code> arasında krizsiz 120 günlük tekil ısınma koşturur.
+              0. gün sonunda yalnızca satılabilir (<code>ACTIVE</code>) lotlar ve açık siparişler derin klonlanarak
+              hem FEFO hem FIFO'ya birebir aynı başlangıç rafı verilir; ısınma artığı <code>SHORT_DATED</code> 1. güne sızmaz.
+            </p>
+          </article>
+
+          <article class="method-card">
+            <h3>5. Ortak Rastgele Sayılar (CRN) &amp; Kayıp Satış</h3>
+            <p>
+              Sabit tohumlu Mulberry32 PRNG ile 485 günlük Box–Muller normal talep matrisi ve her SKU'nun bağımsız
+              parti yaş dizisi simülasyon başında önceden üretilir. Böylece sipariş günleri kaysa bile iki politika
+              birebir aynı talep ve parti yaşı akışıyla adil biçimde yarışır. Karşılanamayan talep ertesi güne devretmez
+              (Kayıp Satış / Lost Sales).
+            </p>
+          </article>
+
+          <article class="method-card">
+            <h3>6. 365. Gün Ufuk Kesilmesi &amp; Kriz İzolasyonu</h3>
+            <p>
+              Yıl sonunda rafta kalan ve eczane eşiğinin altına düştüğü için satılamayan <code>SHORT_DATED</code>
+              partilerin maliyeti gizlenmez:
+              <code>Toplam Önlenebilir Kayıp = Miad İmha + İskonto Kaybı + Yıl Sonu Kısa Miat Riski</code>.
+              Soğuk zincir arızası yalnızca satılabilir <code>ACTIVE</code> soğuk zincir lotlarını imha ederek ayrı kalemde
+              raporlanır; kümülatif önlenebilir kayıp hiçbir gün geriye düşmez.
+            </p>
+          </article>
+        </div>
+
+        <section class="audit-box">
+          <h3>Otomatik Motor Doğrulama Raporu (<code>MiniWMSEngine.runSelfCheck</code>)</h3>
+          <ul class="audit-list" id="modalAuditList">
+            <!-- app.js tarafından doldurulur -->
+          </ul>
+        </section>
+      </div>
+    </div>
+  </div>
+
+  <!-- Bildirim (Toast) -->
+  <div class="toast" id="toast" role="status" aria-live="polite" hidden></div>
+
+  <!-- Saf Motor ve Arayüz Denetleyicisi (Sıralı Yükleme, ES Module YOK) -->
+  <script src="engine.js"></script>
+  <script src="app.js"></script>
+</body>
+</html>
